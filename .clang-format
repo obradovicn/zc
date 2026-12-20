@@ -1,0 +1,26 @@
+# Style of libzc: LLVM base, wider lines, and columns that line up.
+#
+# Blank lines are kept as written: they group related statements, and every group is aligned on its own
+# (assignments, declarations, trailing comments). Generated code (idl/*.zidl.hpp) is not formatted by hand.
+BasedOnStyle: LLVM
+
+ColumnLimit: 100
+PointerAlignment: Right
+
+# Columns.
+AlignConsecutiveAssignments: Consecutive
+AlignConsecutiveDeclarations: Consecutive
+AlignConsecutiveMacros: Consecutive
+AlignTrailingComments:
+  Kind: Always
+  OverEmptyLines: 0
+
+# Shape.
+AllowShortFunctionsOnASingleLine: Inline
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+
+# Never rewrite what is not whitespace: no include reordering, no comment re-wrapping (comments carry
+# hand-made tables).
+SortIncludes: Never
+ReflowComments: false

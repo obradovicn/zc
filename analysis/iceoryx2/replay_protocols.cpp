@@ -9,7 +9,7 @@
 //   replay_protocols MODE CPU_A CPU_B ITERS
 //
 // Warm the cores up first and rotate the modes: see the Performance section of
-// docs/zc_direct.html. The two threads share no cache line besides the
+// zc_direct.html in zec_docs. The two threads share no cache line besides the
 // protocol's (a shared one makes the replay slower than the library itself).
 //
 //   MODE: zc | ice | ice-norecl (send does not collect returns)

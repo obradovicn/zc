@@ -5,7 +5,7 @@ usage: zidl.py INPUT.zidl -o OUTPUT.hpp [--check]
 
   --check   do not write; exit 1 when OUTPUT is not what INPUT generates
 
-Language (see docs/zc_direct.html, section "IDL"):
+Language (see zc_direct.html in zec_docs, section "IDL"):
 
   package demo.sensors;                      // C++ namespace demo::sensors
 

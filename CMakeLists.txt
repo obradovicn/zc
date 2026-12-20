@@ -77,11 +77,6 @@ if(ZC_BUILD_TESTS)
     add_test(NAME zidl_tests
              COMMAND ${Python3_EXECUTABLE} -m unittest -q test_zidl
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/tools/zidl)
-
-    # docs/index.html is generated from the sources: it must be current, and every public
-    # declaration must be documented.
-    add_test(NAME docs_index_is_current
-             COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/docs/guide/gen.py --check)
   endif()
 
   # The isolation rule is a compile-time check: an overcommitted configuration must be refused.
@@ -109,7 +104,7 @@ if(ZC_BUILD_EXAMPLES)
   target_include_directories(typed_direct_pubsub PRIVATE idl)
   add_test(NAME typed_direct_pubsub COMMAND typed_direct_pubsub)
 
-  # One minimal program per use case of docs/index.html; each checks its own outcome.
+  # One minimal program per use case of the documentation (zec_docs); each checks its own outcome.
   set(ZC_MVPS threads wait_for processes latest addressed typed variable_size mixed_integrity
               slow_subscriber crash_recovery publisher_restart sealed_publishing access_control
               custom_rendezvous)

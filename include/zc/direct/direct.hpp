@@ -1,6 +1,6 @@
 // zc::direct: publish/subscribe without a hub. The publisher owns the buffers,
 // subscribers read them in place, and no party can write anything another
-// party trusts unchecked. See docs/zc_direct.html.
+// party trusts unchecked. See https://obradovicn.github.io/zec_docs/zc_direct.html.
 //
 // The sources are split into units; a unit includes only the ones above it:
 //   common/         attributes, hashing, the misuse policy, IntrusiveList

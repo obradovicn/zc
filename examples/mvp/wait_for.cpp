@@ -54,9 +54,10 @@ int main() {
   for (int i = 1; i <= 5; ++i) {
     std::this_thread::sleep_for(20ms); // events are rare: the reader sleeps in between
 
-    auto loan = pub.loan();
-    std::snprintf(reinterpret_cast<char *>(loan.data()), Cfg::kBufferSize, "event %d", i);
-    (void)pub.publish(std::move(loan), 16); // wakes the reader if it sleeps
+    if (auto loan = pub.loan()) { // never empty here: the pool is never short (Traits::kIsolated)
+      std::snprintf(reinterpret_cast<char *>(loan.data()), Cfg::kBufferSize, "event %d", i);
+      (void)pub.publish(std::move(loan), 16); // wakes the reader if it sleeps
+    }
   }
 
   reader.join();

@@ -1,6 +1,6 @@
 // Publish/subscribe between threads over one direct topic: no hub, no routing
 // thread. The publisher owns its buffers; every subscriber reads them in place
-// through a channel of its own.
+// through a slot of its own.
 //
 //   slot 0  queue delivery, sleeps in wait_for() while idle: every sample, in
 //           order
@@ -177,7 +177,7 @@ int main() {
   t_successor.join();
 
   for (int i = 0; i < 3 && pub.serving() != 0; ++i)
-    pub.collect(); // every subscriber is gone: their channels close
+    pub.collect(); // every subscriber is gone: their slots close
 
   std::printf("published %llu samples, %llu loans refused\n",
               static_cast<unsigned long long>(kSamples),

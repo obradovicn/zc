@@ -1,8 +1,8 @@
-// The subscriber's half of one channel's split ring (virtio wire format): writes used, only reads desc[] and
+// The subscriber's half of one slot's split ring (virtio wire format): writes used, only reads desc[] and
 // avail. The publisher's half is TxRing (communication/tx_ring.hpp).
 //
 // It keeps its bookkeeping in private memory and checks everything the publisher wrote before acting on it, so
-// a faulty publisher can only stop this one channel.
+// a faulty publisher can only stop this one slot.
 #pragma once
 
 #include <bitset>

@@ -97,7 +97,7 @@ ZT_TEST(ledger_published_to_nobody_is_free_at_once) {
   ZT_CHECK(l.free_count() == 4);
 }
 
-ZT_TEST(ledger_takes_back_everything_a_channel_held_and_stops_counting_at_zero) {
+ZT_TEST(ledger_takes_back_everything_a_slot_held_and_stops_counting_at_zero) {
   Ledger l;
   l.fill();
 
@@ -110,9 +110,9 @@ ZT_TEST(ledger_takes_back_everything_a_channel_held_and_stops_counting_at_zero) 
   }
 
   unsigned held = 2;
-  l.drop_channel(1, held);
+  l.drop_slot(1, held);
   ZT_CHECK(held == 0);
-  ZT_CHECK(l.free_count() == 3); // buffer 0 is still held by channel 0
+  ZT_CHECK(l.free_count() == 3); // buffer 0 is still held by slot 0
 
   std::array<unsigned, 3> per;
   ZT_CHECK(consistent(l, per) && per[0] == 1 && per[1] == 0);

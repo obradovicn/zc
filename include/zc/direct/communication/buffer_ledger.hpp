@@ -3,7 +3,7 @@
 // or held (at least one subscriber may read it). The ledger lives in the
 // publisher's own process memory, where no subscriber can reach it.
 //
-// The ledger knows nothing of channels or rings: it is told who holds what.
+// The ledger knows nothing of slots or rings: it is told who holds what.
 // Threading: one thread, the publisher's.
 #pragma once
 
@@ -70,18 +70,18 @@ public:
       push_free(id);
   }
 
-  void drop_holder(std::uint16_t id, unsigned channel) {
-    holders_[id] &= ~bit(channel);
+  void drop_holder(std::uint16_t id, unsigned slot) {
+    holders_[id] &= ~bit(slot);
     if (holders_[id] == 0)
       push_free(id);
   }
 
-  // Takes back every buffer `channel` still holds; `held` counts them down
+  // Takes back every buffer `slot` still holds; `held` counts them down
   // and the scan stops when it reaches zero.
-  void drop_channel(unsigned channel, unsigned &held) {
+  void drop_slot(unsigned slot, unsigned &held) {
     for (std::size_t b = 0; b < kPool && held != 0; ++b) {
-      if ((holders_[b] & bit(channel)) != 0) {
-        drop_holder(static_cast<std::uint16_t>(b), channel);
+      if ((holders_[b] & bit(slot)) != 0) {
+        drop_holder(static_cast<std::uint16_t>(b), slot);
         --held;
       }
     }
@@ -93,9 +93,9 @@ public:
   unsigned    loans_out() const { return loans_out_; }
 
   // Buffer conservation: every buffer is exactly one of loaned, free, held,
-  // and the counters agree. Adds, per channel, how many buffers it holds to
-  // `per_channel`, for the caller to compare with its own count.
-  template <std::size_t N> bool audit(std::array<unsigned, N> &per_channel) const {
+  // and the counters agree. Adds, per slot, how many buffers it holds to
+  // `per_slot`, for the caller to compare with its own count.
+  template <std::size_t N> bool audit(std::array<unsigned, N> &per_slot) const {
     std::size_t pinned = 0, loans = 0, free = 0;
 
     for (std::size_t b = 0; b < kPool; ++b) {
@@ -107,7 +107,7 @@ public:
       free += in_free_[b];
       pinned += holders_[b] != 0;
       for (unsigned c = 0; c < N; ++c)
-        per_channel[c] += (holders_[b] & bit(c)) != 0;
+        per_slot[c] += (holders_[b] & bit(c)) != 0;
     }
 
     return loans == loans_out_ && loans_out_ <= kWorking && free == free_.size() &&

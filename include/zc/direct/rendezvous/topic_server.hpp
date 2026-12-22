@@ -4,7 +4,7 @@
 //
 //   client -> server   Hello    + its own SubscriberBlock, read-only
 //   server -> client   Welcome  + PublisherBlock and Pool (read-only),
-//                                 the channel's Mailbox (read-write)
+//                                 the slot's Mailbox (read-write)
 //
 // The server attaches the client's block to a free slot, identifies the client
 // process by a pidfd (taken from the socket itself where the kernel can), and

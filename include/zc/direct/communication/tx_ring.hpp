@@ -1,8 +1,8 @@
-// The publisher's half of one channel's split ring (virtio wire format): writes desc[] and avail, only reads
+// The publisher's half of one slot's split ring (virtio wire format): writes desc[] and avail, only reads
 // used. The subscriber's half is RxRing (communication/rx_ring.hpp).
 //
 // It keeps its bookkeeping in private memory and checks everything the subscriber wrote before acting on it, so
-// a faulty subscriber can only stop its own channel. It never writes the subscriber's memory, which is what
+// a faulty subscriber can only stop its own slot. It never writes the subscriber's memory, which is what
 // allows the used ring to live in an object mapped read-only by the publisher.
 #pragma once
 

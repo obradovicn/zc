@@ -15,7 +15,7 @@
 
 #include "zc/direct/common/misuse.hpp"
 #include "zc/direct/communication/buffer_ledger.hpp"
-#include "zc/direct/communication/channel_tx.hpp"
+#include "zc/direct/communication/slot_tx.hpp"
 #include "zc/direct/communication/wake_protocol.hpp"
 #include "zc/direct/config/traits.hpp"
 #include "zc/direct/control/membership.hpp"
@@ -136,7 +136,7 @@ public:
     incarnation_ = h.incarnation.load(std::memory_order_relaxed) + 1;
     h.incarnation.store(incarnation_, std::memory_order_relaxed);
 
-    // TODO: Explain state diagrams of channels, subs, pubs, etc...
+    // TODO: Explain state diagrams of slots, subs, pubs, etc...
     membership_.restart();
     ledger_.fill();
 
@@ -144,7 +144,7 @@ public:
   }
 
   // Subscribers see kPublisherGone once they have taken what was delivered to
-  // them: the header first, then every channel word, which is all a serving
+  // them: the header first, then every slot's status word, which is all a serving
   // subscriber checks. Subscribers asleep in wait_for() are woken to notice.
   // Destroy the publisher before the rendezvous whose objects it uses.
   ~Publisher() {
@@ -218,14 +218,14 @@ public:
       const unsigned c = lowest(m);
 
       switch (tx_[c].deliver(ledger_, id, size)) {
-      case ChannelTx<Cfg>::Outcome::kDelivered:
+      case SlotTx<Cfg>::Outcome::kDelivered:
         holders |= bit(c);
         ++receivers;
         break;
-      case ChannelTx<Cfg>::Outcome::kFaulted:
+      case SlotTx<Cfg>::Outcome::kFaulted:
         fault(c);
         break;
-      case ChannelTx<Cfg>::Outcome::kSkipped:
+      case SlotTx<Cfg>::Outcome::kSkipped:
         break;
       }
     }
@@ -239,7 +239,7 @@ public:
   }
 
   // Takes back everything subscribers returned, admits joins, notices
-  // leaves. loan() does the same, but takes a channel's returns back only in
+  // leaves. loan() does the same, but takes a slot's returns back only in
   // batches of Traits::kReapBatch (the pool never needs them sooner: see
   // Traits::kIsolationMinimum). Call it to bring stats(), held() and
   // free_buffers() up to date, and now and then when publishing rarely, so
@@ -261,7 +261,7 @@ public:
         !L::check(*sub) || !L::check(*mailbox))
       return 0;
 
-    tx_[slot].bind(slot, block_->channel[slot], sub, mailbox);
+    tx_[slot].bind(slot, block_->slots[slot], sub, mailbox);
     return membership_.open(slot, sub);
   }
 
@@ -272,17 +272,17 @@ public:
     if (!ok_ || c >= kSlots || slot_free(c) || membership_.epoch(c) != proof.epoch())
       return false;
 
-    close(c, ChannelPhase::kClosed);
+    close(c, SlotPhase::kClosed);
     return true;
   }
 
   bool slot_free(unsigned slot) const { return membership_.slot_free(slot); }
 
-  ChannelPhase        phase(unsigned slot) const { return membership_.phase(slot); }
-  std::uint32_t       epoch(unsigned slot) const { return membership_.epoch(slot); }
-  Delivery            delivery(unsigned slot) const { return tx_[slot].delivery(); }
-  unsigned            held(unsigned slot) const { return tx_[slot].held(); } // see collect()
-  const ChannelStats &stats(unsigned slot) const { return tx_[slot].stats(); }
+  SlotPhase        phase(unsigned slot) const { return membership_.phase(slot); }
+  std::uint32_t    epoch(unsigned slot) const { return membership_.epoch(slot); }
+  Delivery         delivery(unsigned slot) const { return tx_[slot].delivery(); }
+  unsigned         held(unsigned slot) const { return tx_[slot].held(); } // see collect()
+  const SlotStats &stats(unsigned slot) const { return tx_[slot].stats(); }
 
   Mask serving() const { return membership_.serving(); }
 
@@ -321,8 +321,8 @@ private:
 
   void return_loan(std::uint16_t id, std::uint32_t gen) { ledger_.return_loan(id, gen); }
 
-  // Serves the rendezvous, takes back the returns of every channel holding
-  // at least `batch` descriptors, closes channels whose subscriber left and
+  // Serves the rendezvous, takes back the returns of every slot holding
+  // at least `batch` descriptors, closes slots whose subscriber left and
   // admits those that joined.
   void tend(unsigned batch) {
     if (rendezvous_ != nullptr && rendezvous_->pending())
@@ -336,7 +336,7 @@ private:
         continue;
       }
       if (membership_.left(c))
-        close(c, ChannelPhase::kClosed);
+        close(c, SlotPhase::kClosed);
     }
 
     for (Mask m = membership_.joining(); m != 0; m &= m - 1)
@@ -360,14 +360,14 @@ private:
 
   // Ends an incarnation and takes back everything it held. Safe for everybody
   // but that incarnation: it left, broke the protocol, or is proven gone.
-  ZC_COLD void close(unsigned c, ChannelPhase phase) {
+  ZC_COLD void close(unsigned c, SlotPhase phase) {
     tx_[c].release(ledger_);
     membership_.close(c, phase);
   }
 
   ZC_COLD void fault(unsigned c) {
     tx_[c].record_fault();
-    close(c, ChannelPhase::kFaulted);
+    close(c, SlotPhase::kFaulted);
   }
 
   // Wakes subscribers that announced they may sleep (see WakeProtocol).
@@ -385,7 +385,7 @@ private:
   std::uint32_t incarnation_ = 0;
 
   Membership<Cfg>                       membership_;
-  std::array<ChannelTx<Cfg>, kSlots>    tx_{};
+  std::array<SlotTx<Cfg>, kSlots>       tx_{};
   BufferLedger<Tr::kPool, Tr::kWorking> ledger_;
 };
 

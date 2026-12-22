@@ -1,6 +1,6 @@
 // One subscriber incarnation's side of the join protocol: it meets the
 // publisher (checks type, integrity, incarnation), quotes the epoch to join,
-// follows the channel word while serving, and announces its leave. It reads
+// follows its slot's status word while serving, and announces its leave. It reads
 // the publisher's block and writes only the subscriber's own block.
 //
 // It knows nothing of rings or buffers: whether something waits to be taken
@@ -48,7 +48,7 @@ public:
     state_   = SubscriberState::kRefused;
   }
 
-  // The channel's ring is unusable: nothing will be delivered again.
+  // The slot's ring is unusable: nothing will be delivered again.
   void mark_broken() { state_ = SubscriberState::kBroken; }
 
   // Announces the options in the own block, then joins as soon as the
@@ -81,10 +81,10 @@ public:
     if (epoch_ == 0)
       return state_;
 
-    // One load while all is well; the publisher closes every channel word
-    // when it stops, after its header.
-    const std::uint64_t status = t_.block->channel[t_.slot].status.load(std::memory_order_acquire);
-    if (status == channel_status(epoch_, ChannelPhase::kServing))
+    // One load while all is well; the publisher closes every slot's status
+    // word when it stops, after its header.
+    const std::uint64_t status = t_.block->slots[t_.slot].status.load(std::memory_order_acquire);
+    if (status == slot_status(epoch_, SlotPhase::kServing))
       return state_ = SubscriberState::kServing;
 
     const auto &h              = t_.block->header;
@@ -93,14 +93,14 @@ public:
     // A publisher that stopped while serving us took nothing back: hand out
     // what it delivered before reporting it gone. Its last publish happened
     // before the status store we just acquired, so delivered_waiting() sees it.
-    if (status == channel_status(epoch_, ChannelPhase::kStopped) && same_publisher &&
+    if (status == slot_status(epoch_, SlotPhase::kStopped) && same_publisher &&
         state_ == SubscriberState::kServing && delivered_waiting())
       return state_;
 
     if (h.state.load(std::memory_order_relaxed) != static_cast<std::uint32_t>(BlockState::kReady) ||
         !same_publisher)
       return state_ = SubscriberState::kPublisherGone;
-    if (status == channel_status(epoch_, ChannelPhase::kOpen))
+    if (status == slot_status(epoch_, SlotPhase::kOpen))
       return state_; // not admitted yet
     return state_ = SubscriberState::kRevoked;
   }

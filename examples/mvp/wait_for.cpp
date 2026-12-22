@@ -35,7 +35,7 @@ int main() {
       if (!sub.wait_for(1s)) { // sleeps until a sample comes, at most 1 s
         if (sub.state() != zd::SubscriberState::kJoining &&
             sub.state() != zd::SubscriberState::kServing)
-          break; // the channel will never deliver again
+          break; // the slot will never deliver again
         continue;
       }
 

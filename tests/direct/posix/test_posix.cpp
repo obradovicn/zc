@@ -106,7 +106,7 @@ ZT_TEST(posix_a_subscriber_process_reads_in_place_and_cannot_write_anything_shar
       ::_exit(4);
 
     // The kernel's view: the publisher's objects are read-only here, and the
-    // only writable ones are this subscriber's block and its channel's mailbox.
+    // only writable ones are this subscriber's block and its slot's mailbox.
     int read_only = 0, writable = 0, foreign_writable = 0;
     if (FILE *maps = std::fopen("/proc/self/maps", "r")) {
       char line[512];
@@ -133,7 +133,7 @@ ZT_TEST(posix_a_subscriber_process_reads_in_place_and_cannot_write_anything_shar
     });
     const int block = in_child([&] {
       auto *b = const_cast<Publisher<Small>::Block *>(client.block());
-      b->channel[1].avail.idx.store(40000); // another subscriber's ring
+      b->slots[1].avail.idx.store(40000); // another subscriber's ring
       return 0;
     });
 

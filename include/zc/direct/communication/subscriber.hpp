@@ -1,4 +1,4 @@
-// The subscriber side of one direct channel: reads samples in place from the
+// The subscriber side of one slot of a direct topic: reads samples in place from the
 // publisher's pool and gives them back.
 //
 // Threading: all methods, and Sample, belong to one thread (the subscriber's).
@@ -34,9 +34,9 @@ struct SubscriberStats {
   std::uint64_t out_of_order    = 0; // sample numbers that did not increase
 };
 
-// What the publisher counts for this channel, read from its block: losses
+// What the publisher counts for this slot, read from its block: losses
 // after the last sample taken show up here before they show up as skipped().
-struct ChannelCounters {
+struct SlotCounters {
   std::uint64_t dropped    = 0;
   std::uint64_t superseded = 0;
 };
@@ -116,7 +116,7 @@ public:
     explicit            operator bool() const { return owner_ != nullptr; }
     const std::uint8_t *data() const { return data_; }
     std::uint32_t       size() const { return size_; }
-    std::uint64_t       seq() const { return seq_; }         // per channel, from 1
+    std::uint64_t       seq() const { return seq_; }         // per slot, from 1
     std::uint64_t       skipped() const { return skipped_; } // samples missed before it
 
     void release() {
@@ -169,8 +169,8 @@ public:
       return;
     }
 
-    const auto &chan = w.block->channel[w.slot];
-    ring_.reset(chan.desc, &chan.avail, &w.own->used);
+    const auto &shared = w.block->slots[w.slot];
+    ring_.reset(shared.desc, &shared.avail, &w.own->used);
 
     subscription_.start(o.delivery, o.wakeups);
   }
@@ -220,7 +220,7 @@ public:
 
   // Blocks until a sample is there, at most `timeout`. Sleeps when joined with
   // Options::wakeups; polls otherwise. False when the time ran out or the
-  // channel will never deliver again (see state()).
+  // slot will never deliver again (see state()).
   bool wait_for(std::chrono::nanoseconds timeout) {
     const auto until = std::chrono::steady_clock::now() + timeout;
     for (;;) {
@@ -248,7 +248,7 @@ public:
     }
   }
 
-  // Leaves the channel. Deferred until every Sample is released, so that no
+  // Leaves the slot. Deferred until every Sample is released, so that no
   // sample changes while it is still read.
   void leave() {
     if (live_.empty())
@@ -277,13 +277,13 @@ public:
   std::uint32_t          refused_releases() const { return ring_.refused(); }
   const MisuseLog       &misuse() const { return misuse_; }
 
-  ChannelCounters counters() const {
+  SlotCounters counters() const {
     if (w_.block == nullptr || w_.slot >= Tr::kSubscribers)
       return {};
 
-    const auto &chan = w_.block->channel[w_.slot];
-    return ChannelCounters{chan.dropped.load(std::memory_order_relaxed),
-                           chan.superseded.load(std::memory_order_relaxed)};
+    const auto &shared = w_.block->slots[w_.slot];
+    return SlotCounters{shared.dropped.load(std::memory_order_relaxed),
+                        shared.superseded.load(std::memory_order_relaxed)};
   }
 
 private:
@@ -311,7 +311,7 @@ private:
   bool delivered_waiting() const {
     if (opts_.delivery == Delivery::kQueue)
       return ring_.has_posted();
-    return w_.mailbox->slot.load(std::memory_order_acquire) != 0;
+    return w_.mailbox->offer.load(std::memory_order_acquire) != 0;
   }
 
   ZC_HOT_INLINE bool take_raw(Raw &out) {
@@ -328,16 +328,16 @@ private:
         return found_nothing();
 
       // Samples are posted in order, so the gap in the tag places this one.
-      seq         = t.desc.tag == kLongGap ? load_once(w_.block->channel[w_.slot].seq[t.id])
+      seq         = t.desc.tag == kLongGap ? load_once(w_.block->slots[w_.slot].seq[t.id])
                                            : posted_seq_ + 1 + t.desc.tag;
       posted_seq_ = seq;
     } else {
       // Look before exchanging: polling an empty mailbox then costs no
       // ownership transfer of its cache line.
-      if (w_.mailbox->slot.load(std::memory_order_relaxed) == 0)
+      if (w_.mailbox->offer.load(std::memory_order_relaxed) == 0)
         return found_nothing();
 
-      const std::uint64_t v = w_.mailbox->slot.exchange(0, std::memory_order_acq_rel);
+      const std::uint64_t v = w_.mailbox->offer.exchange(0, std::memory_order_acq_rel);
       if (v == 0 || !ring_.adopt(offer_desc(v), t))
         return found_nothing();
       seq = offer_seq(v);

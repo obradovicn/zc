@@ -1,5 +1,5 @@
 // Which subscriber incarnation sits in which slot of a publisher, and in what
-// phase (see ChannelPhase): the slot's epoch, the status word subscribers
+// phase (see SlotPhase): the slot's epoch, the status word subscribers
 // read, and the masks of serving, joining and sleepy slots. It reads the
 // subscriber's block (join, leave, options) and writes only the publisher's
 // own block. It knows nothing of rings or buffers: the caller takes those
@@ -39,10 +39,9 @@ public:
   // from what the previous publisher left in the status words.
   void restart() {
     for (unsigned c = 0; c < Tr::kSubscribers; ++c) {
-      auto &status   = block_->channel[c].status;
+      auto &status   = block_->slots[c].status;
       slot_[c].epoch = status_epoch(status.load(std::memory_order_relaxed));
-      status.store(channel_status(slot_[c].epoch, ChannelPhase::kClosed),
-                   std::memory_order_relaxed);
+      status.store(slot_status(slot_[c].epoch, SlotPhase::kClosed), std::memory_order_relaxed);
     }
   }
 
@@ -50,10 +49,9 @@ public:
   // may still take what was delivered), all others closed.
   void stop_all() {
     for (unsigned c = 0; c < Tr::kSubscribers; ++c) {
-      const ChannelPhase phase =
-          slot_[c].phase == ChannelPhase::kServing ? ChannelPhase::kStopped : ChannelPhase::kClosed;
-      block_->channel[c].status.store(channel_status(slot_[c].epoch, phase),
-                                      std::memory_order_release);
+      const SlotPhase phase =
+          slot_[c].phase == SlotPhase::kServing ? SlotPhase::kStopped : SlotPhase::kClosed;
+      block_->slots[c].status.store(slot_status(slot_[c].epoch, phase), std::memory_order_release);
     }
   }
 
@@ -67,10 +65,10 @@ public:
 
     s.sub   = sub;
     s.epoch = epoch;
-    s.phase = ChannelPhase::kOpen;
+    s.phase = SlotPhase::kOpen;
 
-    block_->channel[slot].status.store(channel_status(epoch, ChannelPhase::kOpen),
-                                       std::memory_order_release);
+    block_->slots[slot].status.store(slot_status(epoch, SlotPhase::kOpen),
+                                     std::memory_order_release);
     open_ |= bit(slot);
 
     return epoch;
@@ -91,9 +89,9 @@ public:
     if (s.sub->wakeups.load(std::memory_order_relaxed) != 0)
       wakeups_ |= bit(slot);
 
-    s.phase = ChannelPhase::kServing;
-    block_->channel[slot].status.store(channel_status(s.epoch, ChannelPhase::kServing),
-                                       std::memory_order_release);
+    s.phase = SlotPhase::kServing;
+    block_->slots[slot].status.store(slot_status(s.epoch, SlotPhase::kServing),
+                                     std::memory_order_release);
     open_ &= ~bit(slot);
     serving_ |= bit(slot);
 
@@ -101,13 +99,13 @@ public:
   }
 
   // Ends the incarnation in `phase` (closed, or faulted).
-  ZC_COLD void close(unsigned slot, ChannelPhase phase) {
+  ZC_COLD void close(unsigned slot, SlotPhase phase) {
     Slot &s = slot_[slot];
 
     s.sub   = nullptr;
     s.phase = phase;
 
-    block_->channel[slot].status.store(channel_status(s.epoch, phase), std::memory_order_release);
+    block_->slots[slot].status.store(slot_status(s.epoch, phase), std::memory_order_release);
     serving_ &= ~bit(slot);
     open_ &= ~bit(slot);
     wakeups_ &= ~bit(slot);
@@ -124,11 +122,10 @@ public:
   }
 
   bool slot_free(unsigned slot) const {
-    return slot_[slot].phase == ChannelPhase::kClosed ||
-           slot_[slot].phase == ChannelPhase::kFaulted;
+    return slot_[slot].phase == SlotPhase::kClosed || slot_[slot].phase == SlotPhase::kFaulted;
   }
 
-  ChannelPhase  phase(unsigned slot) const { return slot_[slot].phase; }
+  SlotPhase     phase(unsigned slot) const { return slot_[slot].phase; }
   std::uint32_t epoch(unsigned slot) const { return slot_[slot].epoch; }
 
   Mask serving() const { return serving_; }
@@ -138,7 +135,7 @@ public:
 private:
   struct Slot {
     const SubscriberBlock *sub   = nullptr;
-    ChannelPhase           phase = ChannelPhase::kClosed;
+    SlotPhase              phase = SlotPhase::kClosed;
     std::uint32_t          epoch = 0;
   };
 

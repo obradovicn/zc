@@ -36,7 +36,7 @@ ZT_TEST(layout_constants_and_sizes_of_a_wide_topic_are_pinned) {
 }
 
 ZT_TEST(layout_status_and_offer_words_are_pinned) {
-  ZT_CHECK(channel_status(3, ChannelPhase::kServing) == 0x300000002ull);
+  ZT_CHECK(slot_status(3, SlotPhase::kServing) == 0x300000002ull);
   ZT_CHECK(status_epoch(0x300000002ull) == 3);
   ZT_CHECK(pack_offer(3, 7) == 0x70003ull && offer_desc(0x70003ull) == 3 &&
            offer_seq(0x70003ull) == 7);

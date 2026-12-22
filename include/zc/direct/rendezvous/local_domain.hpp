@@ -85,7 +85,7 @@ public:
   void serve(PublisherT &pub) override {
     // Subscribers whose object is destroyed: in-process that is all a proof
     // of death has to establish, since a destroyed Subscriber (its Samples
-    // were emptied) can no longer touch the channel. Close their incarnation,
+    // were emptied) can no longer touch the slot. Close their incarnation,
     // whether or not it ever joined, and free the objects.
     for (Mask m = gone_mask_.exchange(0, std::memory_order_acq_rel); m != 0; m &= m - 1) {
       const unsigned c = static_cast<unsigned>(__builtin_ctz(m));

@@ -1,6 +1,6 @@
-// The publisher's side of one channel: the ring towards one subscriber, how
+// The publisher's side of one slot: the ring towards one subscriber, how
 // many descriptors it holds, the sample numbers, and the latest-delivery
-// offer in the mailbox. It moves samples into the channel and takes the
+// offer in the mailbox. It moves samples into the slot and takes the
 // returns back, and tells the caller when the subscriber broke the protocol;
 // it never ends the incarnation itself (see Membership), and it hands
 // buffers back to the BufferLedger it is given.
@@ -22,7 +22,7 @@
 
 namespace zc::direct {
 
-struct ChannelStats {
+struct SlotStats {
   // Current incarnation.
   std::uint64_t offered    = 0; // samples addressed to the subscriber
   std::uint64_t delivered  = 0; // ... posted to it, or offered in its mailbox
@@ -34,13 +34,13 @@ struct ChannelStats {
   std::uint32_t faults       = 0; // incarnations cut off for breaking the protocol
 };
 
-template <class Cfg> class ChannelTx {
+template <class Cfg> class SlotTx {
   using Tr                             = Traits<Cfg>;
   using L                              = Layout<Cfg>;
   static constexpr std::uint16_t kRing = Tr::kRing;
 
 public:
-  using Shared          = typename L::Channel;
+  using Shared          = typename L::Slot;
   using SubscriberBlock = typename L::SubscriberBlock;
   using Mailbox         = typename L::Mailbox;
   using Ledger          = BufferLedger<Tr::kPool, Tr::kWorking>;
@@ -51,13 +51,13 @@ public:
     kFaulted,   // it broke the protocol: the caller ends the incarnation
   };
 
-  // Starts an incarnation: a fresh ring on the channel's shared part, reading
+  // Starts an incarnation: a fresh ring on the slot's shared part, reading
   // the subscriber's used ring, and a mailbox to offer in.
   void bind(unsigned slot, Shared &shared, const SubscriberBlock *sub, Mailbox *mailbox) {
     slot_   = slot;
     shared_ = &shared;
 
-    stats_ = ChannelStats{0, 0, 0, 0, 0, stats_.incarnations + 1, stats_.faults};
+    stats_ = SlotStats{0, 0, 0, 0, 0, stats_.incarnations + 1, stats_.faults};
     // field-wise: a ring can be large
     ring_.reset(shared.desc, &shared.avail);
     ring_.attach(&sub->used);
@@ -68,7 +68,7 @@ public:
     next_seq_   = 1;
     posted_seq_ = 0;
     offer_      = Offer{};
-    mailbox->slot.store(0, std::memory_order_relaxed);
+    mailbox->offer.store(0, std::memory_order_relaxed);
 
     shared.dropped.store(0, std::memory_order_relaxed);
     shared.superseded.store(0, std::memory_order_relaxed);
@@ -80,10 +80,10 @@ public:
   // and lets go of its ring and mailbox.
   void release(Ledger &ledger) {
     if (mailbox_ != nullptr)
-      mailbox_->slot.store(0, std::memory_order_relaxed);
+      mailbox_->offer.store(0, std::memory_order_relaxed);
     offer_ = Offer{};
 
-    ledger.drop_channel(slot_, held_);
+    ledger.drop_slot(slot_, held_);
 
     held_ = 0;
     ring_.detach();
@@ -137,10 +137,10 @@ public:
     return status != TxRing<kRing>::Reap::kCorrupt;
   }
 
-  unsigned            held() const { return held_; } // see Publisher::collect()
-  unsigned            in_flight() const { return ring_.in_flight(); }
-  Delivery            delivery() const { return delivery_; }
-  const ChannelStats &stats() const { return stats_; }
+  unsigned         held() const { return held_; } // see Publisher::collect()
+  unsigned         in_flight() const { return ring_.in_flight(); }
+  Delivery         delivery() const { return delivery_; }
+  const SlotStats &stats() const { return stats_; }
 
 private:
   struct Offer {
@@ -151,7 +151,7 @@ private:
 
   enum class Room : std::uint8_t { kAvailable, kFull, kFaulted };
 
-  // Whether the channel may get one more descriptor; takes returns back first
+  // Whether the slot may get one more descriptor; takes returns back first
   // when the grant looks full.
   Room room(Ledger &ledger) {
     if (held_ < Tr::kGrant)
@@ -182,7 +182,7 @@ private:
 
     const std::uint16_t d = ring_.prepare(L::offset_of(id), size, id);
     offer_                = Offer{d, id, seq};
-    mailbox_->slot.store(pack_offer(d, seq), std::memory_order_release);
+    mailbox_->offer.store(pack_offer(d, seq), std::memory_order_release);
 
     ++held_;
     ++stats_.delivered;
@@ -198,7 +198,7 @@ private:
       return true;
 
     const Offer         offer = std::exchange(offer_, Offer{});
-    const std::uint64_t found = mailbox_->slot.exchange(0, std::memory_order_acq_rel);
+    const std::uint64_t found = mailbox_->offer.exchange(0, std::memory_order_acq_rel);
 
     if (found == pack_offer(offer.desc, offer.seq)) {
       ring_.revoke(offer.desc);
@@ -229,7 +229,7 @@ private:
   std::uint64_t next_seq_   = 1;
   std::uint64_t posted_seq_ = 0; // queue delivery: number of the last posted sample
   Offer         offer_;          // latest delivery: what waits in the mailbox
-  ChannelStats  stats_;
+  SlotStats     stats_;
 };
 
 } // namespace zc::direct

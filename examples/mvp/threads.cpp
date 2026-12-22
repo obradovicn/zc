@@ -15,10 +15,10 @@ namespace zd = zc::direct;
 
 // Everything about a topic is fixed at compile time.
 struct Cfg {
-  static constexpr unsigned      kSubscribers = 1;  // channel slots
+  static constexpr unsigned      kSubscribers = 1;  // slots
   static constexpr unsigned      kGrant       = 4;  // samples one subscriber may hold at once
   static constexpr unsigned      kWorking     = 1;  // loans the publisher may hold at once
-  static constexpr std::uint16_t kRing        = 4;  // descriptors per channel (>= kGrant)
+  static constexpr std::uint16_t kRing        = 4;  // descriptors per slot (>= kGrant)
   static constexpr std::size_t   kBufferSize  = 64; // bytes per sample buffer
 };
 

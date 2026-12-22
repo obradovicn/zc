@@ -56,12 +56,12 @@ template <class Cfg> struct Traits {
   static constexpr unsigned kIsolationMinimum = kSubscribers * kGrant + kWorking;
   static constexpr bool     kIsolated         = kPool >= kIsolationMinimum;
 
-  // The publisher takes a channel's returns back once it holds this many
+  // The publisher takes a slot's returns back once it holds this many
   // descriptors: one cache line of used-ring entries per look, so the
   // subscriber's writes stay out of the publisher's cache on the hot path.
   static constexpr unsigned kReapBatch = kGrant < 8 ? kGrant : 8;
 
-  static_assert(kSubscribers >= 1 && kSubscribers <= 32, "a Mask holds at most 32 channels");
+  static_assert(kSubscribers >= 1 && kSubscribers <= 32, "a Mask holds at most 32 slots");
   static_assert(kGrant >= 1 && kWorking >= 1);
 
   static_assert(is_pow2(kRing) && kRing <= 0x8000, "kRing must be a power of two of at most 32768");

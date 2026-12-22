@@ -1,4 +1,4 @@
-// The two halves of a channel ring, against a peer that writes garbage.
+// The two halves of a slot's ring, against a peer that writes garbage.
 #include <memory>
 
 #include "direct/support.hpp"

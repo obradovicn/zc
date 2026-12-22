@@ -1,5 +1,5 @@
 // The wire format of a split virtqueue in shared memory, virtio style: the driver side posts buffers in `avail`,
-// the device side takes them and returns them in `used`. Plain structs only: the direct channels (zc/direct)
+// the device side takes them and returns them in `used`. Plain structs only: the slots of zc/direct
 // are built on them.
 #pragma once
 

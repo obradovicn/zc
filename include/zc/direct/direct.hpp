@@ -8,7 +8,7 @@
 //   config/         the Config contract, Traits, topic naming rules
 //   memory/         the shared objects (Layout), their words, Arena
 //   control/        Membership, Subscription, states, Rendezvous, ProofOfDeath
-//   communication/  Publisher, Subscriber, rings, BufferLedger, ChannelTx
+//   communication/  Publisher, Subscriber, rings, BufferLedger, SlotTx
 //   rendezvous/     LocalDomain (threads); TopicServer / TopicClient (processes)
 //   typed/          TypedPublisher / TypedSubscriber for IDL topics
 //

@@ -32,7 +32,7 @@ public:
   template <class StillEmpty>
   static void sleep(const typename L::PublisherBlock &block, typename L::SubscriberBlock &own,
                     unsigned slot, std::chrono::nanoseconds timeout, StillEmpty &&still_empty) {
-    auto               &word = block.channel[slot].wake;
+    auto               &word = block.slots[slot].wake;
     const std::uint32_t seen = word.load(std::memory_order_acquire);
 
     own.sleeping.store(1, std::memory_order_relaxed);
@@ -59,7 +59,7 @@ public:
       if (!sleeping(c))
         continue;
 
-      auto &word = block.channel[c].wake;
+      auto &word = block.slots[c].wake;
       word.store(word.load(std::memory_order_relaxed) + 1, std::memory_order_release);
       detail::futex_wake_all(word);
     }

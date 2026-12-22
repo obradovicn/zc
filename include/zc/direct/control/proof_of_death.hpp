@@ -1,4 +1,4 @@
-// Proof that a subscriber incarnation can no longer touch its channel. Only
+// Proof that a subscriber incarnation can no longer touch its slot. Only
 // with it does Publisher::reset() take back what that incarnation held: taking
 // buffers back from a subscriber that is merely slow would change data under
 // it, i.e. harm it for a wrong verdict.

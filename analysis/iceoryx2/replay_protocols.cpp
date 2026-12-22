@@ -183,7 +183,7 @@ void ice_release(IceShared &sh, u64 v) {
   sh.c_wp.store(wp + 1, rel);
 }
 
-// ---- zc::direct: the publisher's channel and the subscriber's block -----------
+// ---- zc::direct: the publisher's slot and the subscriber's block -----------
 constexpr u16 kRing = 32;
 constexpr unsigned kGrant = 32, kReapBatch = 8, kPool = 64;
 struct Desc {
@@ -197,7 +197,7 @@ struct UsedElem {
   u16 tag;
   u32 len;
 };
-struct ZcPublisherChannel { // written by the publisher only
+struct ZcPublisherSlot { // written by the publisher only
   alignas(64) std::atomic<u64> status;
   alignas(64) std::atomic<u32> wake;
   alignas(64) std::atomic<u64> dropped;
@@ -231,7 +231,7 @@ template <class T> T load_once(const T &src) { // as zc's word-wise copy
   return t;
 }
 
-u32 zc_loan(ZcPublisherChannel &, ZcSubscriberBlock &sb, ZcPublisherLocal &l) {
+u32 zc_loan(ZcPublisherSlot &, ZcSubscriberBlock &sb, ZcPublisherLocal &l) {
   if (!g_zc_reap_send && l.held >= kReapBatch) { // collect_returns
     const u16 widx = sb.used_idx.load(acq);
     for (; l.last_used != widx; ++l.last_used) {
@@ -253,7 +253,7 @@ void zc_collect(ZcSubscriberBlock &sb, ZcPublisherLocal &l) {
     --l.held;
   }
 }
-void zc_publish(ZcPublisherChannel &pc, ZcSubscriberBlock &sb, ZcPublisherLocal &l, u32 buf) {
+void zc_publish(ZcPublisherSlot &pc, ZcSubscriberBlock &sb, ZcPublisherLocal &l, u32 buf) {
   if (g_zc_reap_send)
     zc_collect(sb, l);
   if (g_zc_index && static_cast<u16>(l.aidx - pc.avail_flags.load(acq)) >= kRing)
@@ -266,7 +266,7 @@ void zc_publish(ZcPublisherChannel &pc, ZcSubscriberBlock &sb, ZcPublisherLocal 
   pc.avail_idx.store(++l.aidx, rel);
   ++l.held;
 }
-bool zc_take(ZcPublisherChannel &pc, ZcSubscriberLocal &l, u16 &id, Desc &d) {
+bool zc_take(ZcPublisherSlot &pc, ZcSubscriberLocal &l, u16 &id, Desc &d) {
   const u16 widx = pc.avail_idx.load(acq);
   if (widx == l.last_avail) {
     (void)pc.status.load(acq); // refresh(): one load while serving
@@ -355,11 +355,11 @@ struct Ice {
 
 struct Zc {
   struct Shared {
-    ZcPublisherChannel *pc;
+    ZcPublisherSlot *pc;
     ZcSubscriberBlock *sb;
   };
   static void make(Shared &s) {
-    s.pc = page_new<ZcPublisherChannel>();
+    s.pc = page_new<ZcPublisherSlot>();
     s.sb = page_new<ZcSubscriberBlock>();
   }
   struct Sender {

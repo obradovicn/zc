@@ -36,7 +36,7 @@ A unit includes only the ones above it.
 | `config/` | the Config contract, `Traits`, topic naming rules |
 | `memory/` | the shared objects (`Layout`), their words, `Arena` |
 | `control/` | `Membership`, `Subscription`, states, `Rendezvous`, `ProofOfDeath` |
-| `communication/` | `Publisher`, `Subscriber`, rings, `BufferLedger`, `ChannelTx`, `WakeProtocol` |
+| `communication/` | `Publisher`, `Subscriber`, rings, `BufferLedger`, `SlotTx`, `WakeProtocol` |
 | `rendezvous/` | `LocalDomain` (threads); `TopicServer` / `TopicClient` (processes) |
 | `typed/` | `TypedPublisher` / `TypedSubscriber` for IDL topics |
 

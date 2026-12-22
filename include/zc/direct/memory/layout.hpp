@@ -4,7 +4,7 @@
 //   PublisherBlock    the publisher                  every subscriber
 //   Pool              the publisher                  every subscriber
 //   SubscriberBlock   one subscriber incarnation     the publisher
-//   Mailbox           the publisher and the subscriber of one channel
+//   Mailbox           the publisher and the subscriber of one slot
 //                     (latest delivery hands samples over here)
 //
 // A subscriber can therefore write nothing that another subscriber reads, and
@@ -58,8 +58,8 @@ template <class Cfg> struct Layout {
     char          topic[kTopicCapacity];
   };
 
-  struct Channel {
-    // Lifecycle, channel_status(): rarely written, read by the subscriber
+  struct Slot {
+    // Lifecycle, slot_status(): rarely written, read by the subscriber
     // when it finds nothing. A join quotes the epoch.
     alignas(kCacheLine) std::atomic<std::uint64_t> status;
 
@@ -79,9 +79,9 @@ template <class Cfg> struct Layout {
   };
 
   struct PublisherBlock {
-    Tag     tag;
-    Header  header;
-    Channel channel[Tr::kSubscribers];
+    Tag    tag;
+    Header header;
+    Slot   slots[Tr::kSubscribers];
   };
 
   // ---- Pool: written by the publisher only
@@ -112,12 +112,12 @@ template <class Cfg> struct Layout {
     alignas(kCacheLine) virtio::Used<kRing> used;
   };
 
-  // ---- Mailbox: shared by the publisher and the subscriber of one channel
+  // ---- Mailbox: shared by the publisher and the subscriber of one slot
   // --------
 
   struct Mailbox {
     Tag tag;
-    alignas(kCacheLine) std::atomic<std::uint64_t> slot;
+    alignas(kCacheLine) std::atomic<std::uint64_t> offer; // latest delivery: the offered sample
   };
 
   // Changes whenever anything changes that two parties must agree on.

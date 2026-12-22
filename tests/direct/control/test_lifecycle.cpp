@@ -63,11 +63,11 @@ ZT_TEST(direct_a_forged_return_cuts_off_only_the_offender_and_frees_what_it_held
 
   bad_objects.own->used.idx.store(7); // seven returns for one descriptor in flight
   m.pub.collect();
-  ZT_CHECK(m.pub.phase(0) == ChannelPhase::kFaulted && m.pub.stats(0).faults == 1);
+  ZT_CHECK(m.pub.phase(0) == SlotPhase::kFaulted && m.pub.stats(0).faults == 1);
   ZT_CHECK(m.pub.held(0) == 0); // only the offender could be hurt by taking it back
   ZT_CHECK(bad->refresh() == SubscriberState::kRevoked);
 
-  ZT_CHECK(m.pub.phase(1) == ChannelPhase::kServing); // the other channel did not notice
+  ZT_CHECK(m.pub.phase(1) == SlotPhase::kServing); // the other slot did not notice
   ZT_CHECK(send(m.pub, 2).receivers == 1);
   while (auto s = good->take())
     ZT_CHECK(value_of(*s) <= 2);
@@ -75,16 +75,16 @@ ZT_TEST(direct_a_forged_return_cuts_off_only_the_offender_and_frees_what_it_held
   ZT_CHECK(m.pub.check_invariants());
 }
 
-ZT_TEST(direct_a_corrupted_mailbox_cuts_off_only_that_channel) {
+ZT_TEST(direct_a_corrupted_mailbox_cuts_off_only_that_slot) {
   Manual      m;
   Incarnation bad_objects, good_objects;
   auto        bad  = m.join(0, bad_objects, Delivery::kLatest);
   auto        good = m.join(1, good_objects, Delivery::kLatest);
 
   (void)send(m.pub, 1);
-  bad_objects.mailbox->slot.store(pack_offer(3, 999)); // never offered
+  bad_objects.mailbox->offer.store(pack_offer(3, 999)); // never offered
   (void)send(m.pub, 2);
-  ZT_CHECK(m.pub.phase(0) == ChannelPhase::kFaulted && m.pub.phase(1) == ChannelPhase::kServing);
+  ZT_CHECK(m.pub.phase(0) == SlotPhase::kFaulted && m.pub.phase(1) == SlotPhase::kServing);
 
   auto s = good->take();
   ZT_CHECK(s && value_of(*s) == 2 && s->skipped() == 1);
@@ -110,7 +110,7 @@ ZT_TEST(direct_a_stale_incarnation_cannot_disturb_its_successor) {
   old_objects.own->used.idx.store(50);
   (void)send(m.pub, 2);
   m.pub.collect();
-  ZT_CHECK(m.pub.phase(0) == ChannelPhase::kServing); // the successor was not blamed
+  ZT_CHECK(m.pub.phase(0) == SlotPhase::kServing); // the successor was not blamed
 
   auto s = fresh->take();
   ZT_CHECK(s && value_of(*s) == 2);

@@ -14,7 +14,7 @@ inline constexpr std::uint32_t kLayoutVersion = 2;
 // Queue delivery numbers samples without an extra cache line: the tag of each
 // descriptor says how many samples the subscriber missed right before it
 // (almost always 0). Only a gap this large or larger makes the publisher write
-// the exact sample number into Channel::seq.
+// the exact sample number into Slot::seq.
 inline constexpr std::uint16_t kLongGap = 0xFFFF;
 
 enum class ObjectKind : std::uint32_t {
@@ -27,8 +27,8 @@ enum class ObjectKind : std::uint32_t {
 // Publisher lifecycle as subscribers see it.
 enum class BlockState : std::uint32_t { kInitialising = 0, kReady = 1, kClosed = 2 };
 
-// Channel lifecycle as subscribers see it.
-enum class ChannelPhase : std::uint32_t {
+// Slot lifecycle as subscribers see it.
+enum class SlotPhase : std::uint32_t {
   kClosed  = 0, // no subscriber incarnation attached
   kOpen    = 1, // attached; waiting for the subscriber to join
   kServing = 2, // joined: samples flow
@@ -37,9 +37,9 @@ enum class ChannelPhase : std::uint32_t {
                 // valid (nobody takes it back), nothing new comes
 };
 
-// A channel's lifecycle in one word, (epoch << 32) | ChannelPhase: a
+// A slot's lifecycle in one word, (epoch << 32) | SlotPhase: a
 // subscriber checks both with one load whenever it finds nothing to take.
-constexpr std::uint64_t channel_status(std::uint32_t epoch, ChannelPhase phase) {
+constexpr std::uint64_t slot_status(std::uint32_t epoch, SlotPhase phase) {
   return (std::uint64_t{epoch} << 32) | static_cast<std::uint32_t>(phase);
 }
 

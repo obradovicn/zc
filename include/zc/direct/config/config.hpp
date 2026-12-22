@@ -1,10 +1,10 @@
 // The configuration a user writes for one direct topic, and the choices it offers.
 //
 // Config contract (static constexpr members of a user struct):
-//   kSubscribers    channel slots, 1..32
+//   kSubscribers    slots, 1..32
 //   kGrant          buffers one subscriber may pin at once, >= 1
 //   kWorking        loans the publisher application may hold at once, >= 1
-//   kRing           descriptors per channel, power of two, >= kGrant
+//   kRing           descriptors per slot, power of two, >= kGrant
 //   kBufferSize     bytes per buffer, multiple of the cache line
 // Optional:
 //   kPool           buffers in the pool; default: the isolation minimum

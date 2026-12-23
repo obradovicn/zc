@@ -1,46 +1,63 @@
 // Use case: typed samples described in IDL.
 //
-// idl/demo.zidl describes WheelSpeed and the topic that carries it; tools/zidl generates
-// idl/demo.zidl.hpp with the plain struct, layout checks, validate() and WheelSpeedTopic, which
-// is also the topic's Config. A typed loan is a WheelSpeed constructed in the loaned buffer; a
-// typed sample is the publisher's WheelSpeed, read in place.
+// examples/mvp/idl describes WheelSpeed (idl/demo.lua), the app that writes it and the app that reads it
+// (apps/*/io.lua), and deployment typed (deploy/typed.lua): one channel in shared memory, both apps developed
+// to ASIL B. zidl generates speed_writer/io.hpp and speed_reader/io.hpp: the struct, the channel's Config,
+// and an Io per app. The reader reads the writer's struct in place. Each app runs in a process of its own.
+#include <sys/wait.h>
+#include <unistd.h>
+
+#include <chrono>
 #include <cstdio>
+#include <cstdlib>
+#include <string>
+#include <thread>
 
-#include "demo.zidl.hpp" // python3 tools/zidl/zidl.py idl/demo.zidl -o idl/demo.zidl.hpp
-#include "zc/direct/direct.hpp"
+#include "speed_reader/io.hpp"
+#include "speed_writer/io.hpp"
 
-namespace zd = zc::direct;
-using Topic  = demo::WheelSpeedTopic; // name, type id, Config and validate() from the IDL
-using RawPub = zd::Publisher<Topic>;
-using RawSub = zd::Subscriber<Topic>;
+using namespace std::chrono_literals;
 
-int main() {
-  zd::LocalDomain<Topic> domain  = zd::make_local_domain<Topic>(); // "/chassis/wheel_speed"
-  RawPub                 raw_pub = domain.publisher();
-  RawSub                 raw_sub = domain.subscribe(0); // expects the topic's type id
-
-  zd::TypedPublisher<Topic>  pub(raw_pub);
-  zd::TypedSubscriber<Topic> sub(raw_sub);
-
-  while (raw_sub.state() != zd::SubscriberState::kServing) { // join, in one thread
-    raw_pub.collect();
-    raw_sub.refresh();
-  }
-
-  zd::TypedPublisher<Topic>::Loan loan = pub.loan(); // a WheelSpeed{} in the loaned buffer
-  loan->stamp_ns                       = 1'000'000;
-  loan->speed_mps[0]                   = 12.5f;
-  loan->speed_mps[1]                   = 12.4f;
-  loan->health                         = demo::Health::ok;
-  loan->counter                        = 1;
-  (void)pub.publish(std::move(loan)); // the size is sizeof(WheelSpeed)
-
-  auto sample = sub.take(); // checked by validate(): the enum value is a known one
-  if (!sample)
+static int read_speed(const zc::idl::Options &options) {
+  speed_reader::Io io(options); // joins slot 0; refused for another layout or type
+  if (!io.ok())
     return 1;
 
-  const demo::WheelSpeed &speed = **sample; // the publisher's struct, in place
-  std::printf("%.*s: front left %.1f m/s, counter %u\n", static_cast<int>(Topic::kName.size()),
-              Topic::kName.data(), speed.speed_mps[0], speed.counter);
-  return speed.counter == 1 ? 0 : 1;
+  auto speed = io.speed_in.wait_for(2s); // in place: B reads B
+  if (!speed)
+    return 1;
+  const std::string_view topic = speed_reader::SpeedInSetup::Channel::kName;
+  std::printf("%.*s: front left %.1f m/s, counter %u\n", static_cast<int>(topic.size()),
+              topic.data(), speed->speed.fl, speed->counter);
+  return speed->counter == 1 ? 0 : 1;
+}
+
+static int write_speed(const zc::idl::Options &options) {
+  speed_writer::Io io(options); // creates the topic: its Config comes from the deployment
+  for (int i = 0; i < 2000 && io.speeds.publisher().serving() == 0; ++i) {
+    io.collect(); // serves the reader's join
+    std::this_thread::sleep_for(1ms);
+  }
+
+  auto loan     = io.speeds.loan(); // a WheelSpeed in the loaned buffer, not cleared
+  loan->stamp   = zc::idl::monotonic_ns();
+  loan->speed   = demo::PerWheel{12.5f, 12.4f, 12.6f, 12.5f}; // fl, fr, rl, rr
+  loan->health  = demo::WheelSpeed::Health::kOk;
+  loan->counter = 1;
+  return io.speeds.publish(std::move(loan)) ? 0 : 1; // the size is sizeof(WheelSpeed)
+}
+
+int main() {
+  zc::idl::Options options;
+  options.topic_prefix = "/mvp" + std::to_string(::getpid()); // side by side with other runs
+  options.same_user    = true; // both processes run as this user, not as the deployment's uids
+
+  const pid_t reader = ::fork();
+  if (reader == 0)
+    std::exit(read_speed(options));
+
+  const int written = write_speed(options);
+  int       status  = 0;
+  ::waitpid(reader, &status, 0);
+  return written == 0 && WIFEXITED(status) && WEXITSTATUS(status) == 0 ? 0 : 1;
 }

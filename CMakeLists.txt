@@ -31,6 +31,13 @@ target_include_directories(zc_direct INTERFACE $<BUILD_INTERFACE:${CMAKE_CURRENT
 target_compile_features(zc_direct INTERFACE cxx_std_17)
 target_link_libraries(zc_direct INTERFACE Threads::Threads)
 
+# zc::idl: what the code zidl generates is built from (include/zc/idl); it uses zc::direct as any application
+# does. cmake/zidl.cmake finds or builds Lua 5.4 for zidl and defines zc_idl_generate().
+add_library(zc_idl INTERFACE)
+add_library(zc::idl ALIAS zc_idl)
+target_link_libraries(zc_idl INTERFACE zc_direct)
+include(cmake/zidl.cmake)
+
 # Warnings and sanitizers for this repository's own code; consumers are not forced to use them.
 add_library(zc_dev_options INTERFACE)
 target_compile_options(zc_dev_options INTERFACE -Wall -Wextra -Wpedantic -Wshadow -Wconversion)
@@ -57,26 +64,28 @@ if(ZC_BUILD_TESTS)
     tests/direct/communication/test_latest.cpp
     tests/direct/control/test_membership.cpp
     tests/direct/control/test_lifecycle.cpp
-    tests/direct/typed/test_typed.cpp
     tests/direct/posix/test_posix.cpp
   )
   target_link_libraries(zc_tests PRIVATE zc_direct zc_dev_options)
-  target_include_directories(zc_tests PRIVATE tests idl)
+  target_include_directories(zc_tests PRIVATE tests)
   if(ZC_RT_LIBRARY)
     target_link_libraries(zc_tests PRIVATE ${ZC_RT_LIBRARY})
   endif()
   add_test(NAME zc_tests COMMAND zc_tests)
 
-  # IDL: the checked-in generated header must match its source, and the generator's own tests.
-  find_package(Python3 COMPONENTS Interpreter)
-  if(Python3_Interpreter_FOUND)
-    add_test(NAME zidl_generated_header_is_current
-             COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/zidl/zidl.py
-                     ${CMAKE_CURRENT_SOURCE_DIR}/idl/demo.zidl
-                     -o ${CMAKE_CURRENT_SOURCE_DIR}/idl/demo.zidl.hpp --check)
-    add_test(NAME zidl_tests
-             COMMAND ${Python3_EXECUTABLE} -m unittest -q test_zidl
-             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/tools/zidl)
+  # IDL: zidl's own tests, and zc::idl with the code zidl generates from tests/idl/spec.
+  if(ZC_IDL_AVAILABLE)
+    add_test(NAME zidl_tests COMMAND ${ZC_LUA_COMMAND} ${ZC_ZIDL_DIR}/test_zidl.lua
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+    zc_idl_generate(zc_idl_test_features ROOT tests/idl/spec DEPLOYMENT features)
+    add_executable(zc_idl_tests tests/test_main.cpp tests/idl/test_idl.cpp)
+    target_link_libraries(zc_idl_tests PRIVATE zc_idl_test_features zc_dev_options)
+    target_include_directories(zc_idl_tests PRIVATE tests)
+    if(ZC_RT_LIBRARY)
+      target_link_libraries(zc_idl_tests PRIVATE ${ZC_RT_LIBRARY})
+    endif()
+    add_test(NAME zc_idl_tests COMMAND zc_idl_tests)
+    set_tests_properties(zc_idl_tests PROPERTIES TIMEOUT 60)
   endif()
 
   # The isolation rule is a compile-time check: an overcommitted configuration must be refused.
@@ -99,25 +108,60 @@ if(ZC_BUILD_EXAMPLES)
   endif()
   add_test(NAME ipc_direct_pubsub COMMAND ipc_direct_pubsub)
 
-  add_executable(typed_direct_pubsub examples/typed_pubsub.cpp)
-  target_link_libraries(typed_direct_pubsub PRIVATE zc_direct zc_dev_options)
-  target_include_directories(typed_direct_pubsub PRIVATE idl)
-  add_test(NAME typed_direct_pubsub COMMAND typed_direct_pubsub)
-
   # One minimal program per use case of the documentation (zec_docs); each checks its own outcome.
-  set(ZC_MVPS threads wait_for processes latest addressed typed variable_size mixed_integrity
-              slow_subscriber crash_recovery publisher_restart sealed_publishing access_control
-              custom_rendezvous)
+  set(ZC_MVPS threads wait_for processes latest addressed slow_subscriber crash_recovery publisher_restart
+              sealed_publishing access_control custom_rendezvous)
   foreach(mvp IN LISTS ZC_MVPS)
     add_executable(mvp_${mvp} examples/mvp/${mvp}.cpp)
     target_link_libraries(mvp_${mvp} PRIVATE zc_direct zc_dev_options)
-    target_include_directories(mvp_${mvp} PRIVATE idl)
     if(ZC_RT_LIBRARY)
       target_link_libraries(mvp_${mvp} PRIVATE ${ZC_RT_LIBRARY})
     endif()
     add_test(NAME mvp_${mvp} COMMAND mvp_${mvp})
     set_tests_properties(mvp_${mvp} PROPERTIES TIMEOUT 60)
   endforeach()
+
+  if(ZC_IDL_AVAILABLE)
+    # The use cases of the IDL layer: a program built for a deployment of examples/mvp/idl, and its test.
+    function(zc_idl_mvp target program deployment)
+      zc_idl_generate(${target}_idl ROOT examples/mvp/idl DEPLOYMENT ${deployment})
+      add_executable(${target} examples/mvp/${program}.cpp)
+      target_link_libraries(${target} PRIVATE ${target}_idl zc_dev_options)
+      if(ZC_RT_LIBRARY)
+        target_link_libraries(${target} PRIVATE ${ZC_RT_LIBRARY})
+      endif()
+      add_test(NAME ${target} COMMAND ${target})
+      set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+    endfunction()
+    foreach(mvp IN ITEMS typed variable_size mixed_integrity partial_snapshot history checks slot_table)
+      zc_idl_mvp(mvp_${mvp} ${mvp} ${mvp})
+    endforeach()
+    # One program for every deployment: deployments.cpp, built for base and for premium.
+    foreach(deployment IN ITEMS base premium)
+      zc_idl_mvp(mvp_deployments_${deployment} deployments ${deployment})
+    endforeach()
+
+    # The example of the IDL layer (examples/idl): a lidar driver and a ground filter, a program each, built for
+    # deployment two_apps; the test runs both, side by side with other runs.
+    zc_idl_generate(idl_two_apps ROOT examples/idl DEPLOYMENT two_apps)
+    foreach(app IN ITEMS lidar_driver ground_filter)
+      add_executable(${app} examples/idl/apps/${app}/${app}.cpp)
+      target_link_libraries(${app} PRIVATE idl_two_apps zc_dev_options)
+      if(ZC_RT_LIBRARY)
+        target_link_libraries(${app} PRIVATE ${ZC_RT_LIBRARY})
+      endif()
+    endforeach()
+    add_test(NAME idl_two_apps
+             COMMAND sh -c "p=/t$$; \"$1\" --prefix $p --same-user --period-ms 20 & d=$!; \
+\"$2\" --prefix $p --same-user --scans 5; r=$?; kill $d; wait $d 2>/dev/null; exit $r"
+                     sh $<TARGET_FILE:lidar_driver> $<TARGET_FILE:ground_filter>)
+    set_tests_properties(idl_two_apps PROPERTIES TIMEOUT 60)
+
+    # The same driver for deployment l2, where it also publishes its status: one app, many deployments.
+    zc_idl_generate(idl_l2 ROOT examples/idl DEPLOYMENT l2)
+    add_executable(lidar_driver_l2 examples/idl/apps/lidar_driver/lidar_driver.cpp)
+    target_link_libraries(lidar_driver_l2 PRIVATE idl_l2 zc_dev_options)
+  endif()
 endif()
 
 # Benchmarks. See bench/run_bench_ipc.py and bench/run_pingpong_vs_*.sh.

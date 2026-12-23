@@ -6,14 +6,14 @@
 //   common/         attributes, hashing, the misuse policy, IntrusiveList
 //   posix/          memfd, futex, pages, unix-socket helpers
 //   config/         the Config contract, Traits, topic naming rules
-//   memory/         the shared objects (Layout), their words, Arena
+//   memory/         the shared objects (Layout), their words
 //   control/        Membership, Subscription, states, Rendezvous, ProofOfDeath
 //   communication/  Publisher, Subscriber, rings, BufferLedger, SlotTx
 //   rendezvous/     LocalDomain (threads); TopicServer / TopicClient (processes)
-//   typed/          TypedPublisher / TypedSubscriber for IDL topics
 //
-// This header covers threads and typed topics. For processes also include
-// rendezvous/topic_server.hpp (publisher) and rendezvous/topic_client.hpp.
+// This header covers threads. For processes also include rendezvous/topic_server.hpp
+// (publisher) and rendezvous/topic_client.hpp. Typed topics from an IDL: zc/idl/io.hpp
+// and tools/zidl.
 #pragma once
 
 #include "zc/direct/communication/publisher.hpp"
@@ -21,7 +21,5 @@
 #include "zc/direct/config/config.hpp"
 #include "zc/direct/config/topic_name.hpp"
 #include "zc/direct/config/traits.hpp"
-#include "zc/direct/memory/arena.hpp"
 #include "zc/direct/memory/layout.hpp"
 #include "zc/direct/rendezvous/local_domain.hpp"
-#include "zc/direct/typed/typed.hpp"

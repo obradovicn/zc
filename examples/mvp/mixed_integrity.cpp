@@ -1,53 +1,66 @@
 // Use case: a reader that needs more integrity than its publisher is developed to.
 //
-// The publisher declares its integrity (WheelSpeedTopic: integrity = B in the IDL). A subscriber
-// that may read in place only from publishers of integrity D sets zero_copy_integrity. Its zero-copy
-// take() is then refused, and it reads checked private copies instead: a copy that the publisher
-// can no longer change between the check and the use.
+// The same two apps as in the use case typed, in deployment mixed_integrity (examples/mvp/idl/deploy): the
+// writer is developed to ASIL B, the reader to ASIL D. From that zidl derives the reader's setup: it may not
+// read a B publisher in place, so it takes snapshots, private copies that the publisher can no longer change,
+// and checks the copy. The reader's code is the code of the use case typed; only the deployment differs.
+#include <sys/wait.h>
+#include <unistd.h>
+
+#include <chrono>
 #include <cstdio>
+#include <cstdlib>
+#include <string>
+#include <thread>
 
-#include "demo.zidl.hpp"
-#include "zc/direct/direct.hpp"
+#include "speed_reader/io.hpp"
+#include "speed_writer/io.hpp"
 
-namespace zd = zc::direct;
-using Topic  = demo::WheelSpeedTopic;
+using namespace std::chrono_literals;
 
-int main() {
-  zd::LocalDomain<Topic> domain  = zd::make_local_domain<Topic>();
-  zd::Publisher<Topic>   raw_pub = domain.publisher();
+static int read_speed(const zc::idl::Options &options) {
+  speed_reader::Io io(options);
+  if (!io.ok())
+    return 1;
 
-  zd::Subscriber<Topic>::Options options;
-  options.zero_copy_integrity   = zd::Integrity::kD; // in place only from integrity D publishers
-  zd::Subscriber<Topic> raw_sub = domain.subscribe(0, options);
-
-  zd::TypedPublisher<Topic>  pub(raw_pub);
-  zd::TypedSubscriber<Topic> sub(raw_sub);
-
-  while (raw_sub.state() != zd::SubscriberState::kServing) {
-    raw_pub.collect();
-    raw_sub.refresh();
-  }
-
-  auto loan          = pub.loan();
-  loan->speed_mps[0] = 27.8f;
-  loan->health       = demo::Health::ok;
-  (void)pub.publish(std::move(loan));
+  static_assert(speed_reader::SpeedInSetup::kTake == zc::idl::Take::kSnapshot,
+                "D reads B as snapshots");
+  auto speed = io.speed_in.wait_for(2s); // copied, then checked: the same call as in place
 
   const char *const level[] = {"QM", "A", "B", "C", "D"}; // Integrity, in order
-  std::printf("publisher developed to %s, zero copy allowed: %s\n",
-              level[static_cast<int>(raw_sub.publisher_integrity())],
-              raw_sub.zero_copy_allowed() ? "yes" : "no");
+  std::printf("publisher developed to %s, zero copy allowed: %s, speed %.1f m/s\n",
+              level[static_cast<int>(io.speed_in.subscriber().publisher_integrity())],
+              io.speed_in.subscriber().zero_copy_allowed() ? "yes" : "no",
+              speed ? speed->speed.fl : 0.f);
+  return speed && speed->speed.fl == 27.8f && !io.speed_in.subscriber().zero_copy_allowed() ? 0 : 1;
+}
 
-  float speed = 0.f;
-  if (raw_sub.zero_copy_allowed()) {
-    if (auto sample = sub.take()) // in place
-      speed = (*sample)->speed_mps[0];
-  } else {
-    zd::TypedSubscriber<Topic>::Snapshot copy; // private memory; reuse it for every take
-    if (sub.take_snapshot(copy))               // copied, then checked
-      speed = copy.value().speed_mps[0];
+static int write_speed(const zc::idl::Options &options) {
+  speed_writer::Io io(options);
+  for (int i = 0; i < 2000 && io.speeds.publisher().serving() == 0; ++i) {
+    io.collect();
+    std::this_thread::sleep_for(1ms);
   }
 
-  std::printf("speed %.1f m/s\n", speed);
-  return !raw_sub.zero_copy_allowed() && speed == 27.8f ? 0 : 1;
+  auto loan     = io.speeds.loan();
+  loan->stamp   = zc::idl::monotonic_ns();
+  loan->speed   = demo::PerWheel{27.8f, 27.8f, 27.7f, 27.9f};
+  loan->health  = demo::WheelSpeed::Health::kOk;
+  loan->counter = 1;
+  return io.speeds.publish(std::move(loan)) ? 0 : 1;
+}
+
+int main() {
+  zc::idl::Options options;
+  options.topic_prefix = "/mvp" + std::to_string(::getpid());
+  options.same_user    = true;
+
+  const pid_t reader = ::fork();
+  if (reader == 0)
+    std::exit(read_speed(options));
+
+  const int written = write_speed(options);
+  int       status  = 0;
+  ::waitpid(reader, &status, 0);
+  return written == 0 && WIFEXITED(status) && WEXITSTATUS(status) == 0 ? 0 : 1;
 }

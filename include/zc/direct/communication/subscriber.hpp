@@ -22,16 +22,17 @@
 #include "zc/direct/control/subscription.hpp"
 #include "zc/direct/memory/checked_load.hpp"
 #include "zc/direct/memory/layout.hpp"
+#include "zc/direct/posix/coarse_clock.hpp"
 
 namespace zc::direct {
 
 struct SubscriberStats {
   std::uint64_t received = 0; // samples taken
-  std::uint64_t skipped  = 0; // gaps in the sample numbers: dropped while the
+  std::uint64_t skipped  = 0; // samples meant for it that it missed: dropped while the
                               // grant was full, or (latest) superseded
 
   std::uint64_t bad_descriptors = 0; // named no whole buffer: given back unread
-  std::uint64_t out_of_order    = 0; // sample numbers that did not increase
+  std::uint64_t out_of_order    = 0; // the slot's count did not increase
 };
 
 // What the publisher counts for this slot, read from its block: losses
@@ -43,7 +44,7 @@ struct SlotCounters {
 
 struct CopyInfo {
   std::uint32_t size    = 0; // bytes of the sample (may exceed what was copied)
-  std::uint64_t seq     = 0;
+  std::uint64_t seq     = 0; // see Sample::seq()
   std::uint64_t skipped = 0;
 };
 
@@ -72,7 +73,14 @@ public:
     void *context                   = nullptr;
 
     Refusal refusal = Refusal::kNone; // set by a rendezvous that cannot serve
+
+    // False once the publisher's process has ended. A process that is killed cannot say
+    // so in its block, but its rendezvous may know. Called with `context`, from the
+    // subscriber's thread, at most every kLookForPublisher and only while nothing comes.
+    bool (*publisher_alive)(const void *context) = nullptr;
   };
+
+  static constexpr std::chrono::milliseconds kLookForPublisher{100};
 
   struct Options {
     Delivery      delivery = Delivery::kQueue;
@@ -95,8 +103,8 @@ public:
       Key() {}
     };
     Sample(Key, Subscriber *owner, std::uint16_t desc, const std::uint8_t *data, std::uint32_t size,
-           std::uint64_t seq, std::uint64_t skipped)
-        : owner_(owner), data_(data), size_(size), seq_(seq), skipped_(skipped), desc_(desc) {
+           std::uint64_t skipped)
+        : owner_(owner), data_(data), size_(size), skipped_(skipped), desc_(desc) {
       owner_->live_.push_front(this);
     }
 
@@ -116,8 +124,12 @@ public:
     explicit            operator bool() const { return owner_ != nullptr; }
     const std::uint8_t *data() const { return data_; }
     std::uint32_t       size() const { return size_; }
-    std::uint64_t       seq() const { return seq_; }         // per slot, from 1
     std::uint64_t       skipped() const { return skipped_; } // samples missed before it
+
+    // The publisher's number of this sample, the same for every subscriber, whenever it
+    // joined. A gap can also be a sample that was addressed to others: see skipped().
+    // 0 when empty.
+    std::uint64_t seq() const { return owner_ != nullptr ? owner_->seq_of(data_) : 0; }
 
     void release() {
       if (owner_ != nullptr)
@@ -132,7 +144,6 @@ public:
       owner_   = std::exchange(o.owner_, nullptr);
       data_    = std::exchange(o.data_, nullptr);
       size_    = o.size_;
-      seq_     = o.seq_;
       skipped_ = o.skipped_;
       desc_    = o.desc_;
 
@@ -150,7 +161,6 @@ public:
 
     const std::uint8_t *data_    = nullptr;
     std::uint32_t       size_    = 0;
-    std::uint64_t       seq_     = 0;
     std::uint64_t       skipped_ = 0;
     std::uint16_t       desc_    = 0;
   };
@@ -195,7 +205,7 @@ public:
     if (!subscription_.zero_copy_allowed())
       misuse_.report(Misuse::kZeroCopyForbidden);
     else if (take_raw(r))
-      out.emplace(typename Sample::Key{}, this, r.desc, r.data, r.size, r.seq, r.skipped);
+      out.emplace(typename Sample::Key{}, this, r.desc, r.data, r.size, r.skipped);
 
     return out;
   }
@@ -209,9 +219,10 @@ public:
     if (!take_raw(r))
       return std::nullopt;
 
+    const std::uint64_t seq = seq_of(r.data);
     std::memcpy(destination, r.data, std::min<std::size_t>(r.size, capacity));
     ring_.give_back(r.desc, r.size);
-    return CopyInfo{r.size, r.seq, r.skipped};
+    return CopyInfo{r.size, seq, r.skipped};
   }
 
   bool has_sample() const {
@@ -220,8 +231,12 @@ public:
 
   // Blocks until a sample is there, at most `timeout`. Sleeps when joined with
   // Options::wakeups; polls otherwise. False when the time ran out or the
-  // slot will never deliver again (see state()).
+  // slot will never deliver again (see state()). A publisher process that was
+  // killed is noticed too, after kLookForPublisher.
   bool wait_for(std::chrono::nanoseconds timeout) {
+    if (has_sample()) // before the clock, which takes a microsecond on some machines
+      return true;
+
     const auto until = std::chrono::steady_clock::now() + timeout;
     for (;;) {
       if (has_sample())
@@ -234,6 +249,9 @@ public:
         return true;
 
       const auto now = std::chrono::steady_clock::now();
+      look_for_publisher(now);
+      if (publisher_ended_)
+        continue; // what it delivered can still be taken
       if (now >= until)
         return false;
 
@@ -242,7 +260,8 @@ public:
         continue;
       }
 
-      WakeProtocol<Cfg>::sleep(*w_.block, *w_.own, w_.slot, until - now, [&] {
+      const auto end = w_.publisher_alive != nullptr ? std::min(until, next_look_) : until;
+      WakeProtocol<Cfg>::sleep(*w_.block, *w_.own, w_.slot, end - now, [&] {
         return !has_sample() && refresh() == SubscriberState::kServing;
       });
     }
@@ -259,8 +278,11 @@ public:
 
   // ---- state -----------------------------------------------------------------------
 
-  // Re-reads the lifecycle words. take() does this whenever it finds nothing.
+  // Re-reads the lifecycle words. take() does this whenever it finds nothing. For those
+  // who never wait it also looks for the publisher's process, by a cheap clock.
   SubscriberState refresh() {
+    if ((++refreshed_ & look_mask_) == 0)
+      look_for_publisher(detail::coarse_now());
     return subscription_.refresh([this] { return delivered_waiting(); });
   }
 
@@ -291,7 +313,6 @@ private:
     std::uint16_t       desc    = 0;
     const std::uint8_t *data    = nullptr;
     std::uint32_t       size    = 0;
-    std::uint64_t       seq     = 0;
     std::uint64_t       skipped = 0;
   };
 
@@ -305,6 +326,13 @@ private:
     t.type_id             = o.type_id;
     t.zero_copy_integrity = o.zero_copy_integrity;
     return t;
+  }
+
+  // The publisher's number of the sample at `data`, which we hold. Only looked up when
+  // somebody asks: it is on a cache line that take() has no need for.
+  std::uint64_t seq_of(const std::uint8_t *data) const {
+    const auto at = data - w_.pool->buffers[0].bytes;
+    return load_once(w_.block->seq[static_cast<std::size_t>(at) / sizeof(typename L::Buffer)]);
   }
 
   // Something delivered to this incarnation waits to be taken.
@@ -361,8 +389,26 @@ private:
     ++stats_.received;
     stats_.skipped += skipped;
 
-    out = Raw{t.id, w_.pool->buffers[b].bytes, t.desc.len, seq, skipped};
+    out = Raw{t.id, w_.pool->buffers[b].bytes, t.desc.len, skipped};
     return true;
+  }
+
+  // Asks the rendezvous now and then whether the publisher's process still runs. When
+  // it has ended, refresh() comes here every time, until everything was taken.
+  ZC_COLD void look_for_publisher(std::chrono::steady_clock::time_point now) {
+    if (w_.publisher_alive == nullptr)
+      return;
+
+    if (!publisher_ended_) {
+      if (now < next_look_)
+        return;
+      next_look_ = now + kLookForPublisher;
+      if (w_.publisher_alive(w_.context))
+        return;
+      publisher_ended_ = true;
+      look_mask_       = 0;
+    }
+    subscription_.publisher_ended([this] { return delivered_waiting(); });
   }
 
   bool found_nothing() {
@@ -389,10 +435,17 @@ private:
   RxRing<kRing>         ring_;
   Subscription<Cfg>     subscription_;
   bool                  leaving_    = false;
-  std::uint64_t         last_seq_   = 0; // the last sample handed to the application
-  std::uint64_t         posted_seq_ = 0; // queue: the last sample taken from the ring
+  std::uint64_t         last_seq_   = 0; // the slot's count at the last sample handed out
+  std::uint64_t         posted_seq_ = 0; // queue: ... at the last one taken from the ring
   IntrusiveList<Sample> live_;
   SubscriberStats       stats_;
+
+  // Looking for the publisher's process: every 8th refresh() at most, if there is a way
+  // to; every time once it has ended. Kept out of the polling path otherwise.
+  std::uint32_t refreshed_       = 0;
+  std::uint32_t look_mask_       = w_.publisher_alive != nullptr ? 7 : ~std::uint32_t{0};
+  bool          publisher_ended_ = false;
+  std::chrono::steady_clock::time_point next_look_{};
 };
 
 } // namespace zc::direct

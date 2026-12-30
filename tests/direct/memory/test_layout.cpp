@@ -23,16 +23,16 @@ template <class Cfg> struct Sizes {
 ZT_TEST(layout_constants_and_sizes_of_a_small_topic_are_pinned) {
   const Sizes<Small> s;
 
-  ZT_CHECK(kMagic == 0x5A445632 && kLayoutVersion == 2 && kTopicCapacity == 96);
-  ZT_CHECK(s.fingerprint == 0xe645e958b23226d4ull);
-  ZT_CHECK(s.block == 960 && s.pool == 384 && s.subscriber == 256 && s.mailbox == 128);
+  ZT_CHECK(kMagic == 0x5A445632 && kLayoutVersion == 3 && kTopicCapacity == 96);
+  ZT_CHECK(s.fingerprint == 0xd6f1f7463b440438ull);
+  ZT_CHECK(s.block == 1024 && s.pool == 384 && s.subscriber == 256 && s.mailbox == 128);
 }
 
 ZT_TEST(layout_constants_and_sizes_of_a_wide_topic_are_pinned) {
   const Sizes<Wide> s;
 
-  ZT_CHECK(s.fingerprint == 0xa6e6fa1364fdc55aull);
-  ZT_CHECK(s.block == 1536 && s.pool == 1472 && s.subscriber == 320 && s.mailbox == 128);
+  ZT_CHECK(s.fingerprint == 0x4237ffd625ba50full);
+  ZT_CHECK(s.block == 1664 && s.pool == 1472 && s.subscriber == 320 && s.mailbox == 128);
 }
 
 ZT_TEST(layout_status_and_offer_words_are_pinned) {

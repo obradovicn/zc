@@ -196,7 +196,11 @@ public:
 
   // Hands `size` bytes of the loan to every joined subscriber in `to` that has
   // grant left. Consumes the loan, unless the call is refused.
-  PublishResult publish(Loan &&loan, std::uint32_t size, Mask to = kEveryone) {
+  //
+  // The sample gets the next number, see last_seq(). To send a sample once more, for
+  // example to a subscriber that joined late, give the number it had as `seq`.
+  PublishResult publish(Loan &&loan, std::uint32_t size, Mask to = kEveryone,
+                        std::uint64_t seq = 0) {
     if (!loan)
       return refuse(Misuse::kNotALoan);
     if (loan.owner_ != this || !ledger_.is_lent(loan.id_, loan.gen_))
@@ -209,6 +213,7 @@ public:
     loan.owner_ = nullptr;
     loan.data_  = nullptr;
     ledger_.unloan(id);
+    block_->seq[id] = seq != 0 ? seq : ++last_seq_;
     if constexpr (Tr::kSealPublished)
       detail::protect(buffer(id), Tr::kBufferSize, false);
 
@@ -285,6 +290,10 @@ public:
   const SlotStats &stats(unsigned slot) const { return tx_[slot].stats(); }
 
   Mask serving() const { return membership_.serving(); }
+
+  // The number of the newest sample: what Sample::seq() returns to every subscriber.
+  // The first is 1; samples that nobody received count too. 0: nothing published yet.
+  std::uint64_t last_seq() const { return last_seq_; }
 
   std::size_t      free_buffers() const { return ledger_.free_count(); }
   unsigned         loans_out() const { return ledger_.loans_out(); }
@@ -383,6 +392,7 @@ private:
 
   bool          ok_          = false;
   std::uint32_t incarnation_ = 0;
+  std::uint64_t last_seq_    = 0;
 
   Membership<Cfg>                       membership_;
   std::array<SlotTx<Cfg>, kSlots>       tx_{};

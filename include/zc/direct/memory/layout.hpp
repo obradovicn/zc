@@ -72,7 +72,7 @@ template <class Cfg> struct Layout {
     std::atomic<std::uint64_t> superseded;                  // latest: replaced before taken
 
     // Data path. A descriptor's tag is the gap before its sample (kLongGap:
-    // read the sample number from seq).
+    // read the slot's count from seq).
     alignas(kCacheLine) virtio::Desc desc[kRing];
     alignas(kCacheLine) virtio::Avail<kRing> avail;
     alignas(kCacheLine) std::uint64_t seq[kRing]; // only behind a kLongGap tag
@@ -82,6 +82,10 @@ template <class Cfg> struct Layout {
     Tag    tag;
     Header header;
     Slot   slots[Tr::kSubscribers];
+
+    // The number of the sample in each buffer: the same for every subscriber. Written
+    // before the buffer is handed out, and only read by those who hold it.
+    alignas(kCacheLine) std::uint64_t seq[Tr::kPool];
   };
 
   // ---- Pool: written by the publisher only

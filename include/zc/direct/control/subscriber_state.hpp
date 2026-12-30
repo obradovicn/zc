@@ -12,8 +12,8 @@ enum class SubscriberState : std::uint8_t {
   kJoining,       // waiting for the publisher to serve this incarnation
   kServing,       // samples flow
   kRevoked,       // the publisher closed or cut off this incarnation
-  kPublisherGone, // the publisher shut down (and everything it delivered was
-                  // taken), or restarted
+  kPublisherGone, // the publisher shut down or was killed (and everything it
+                  // delivered was taken), or restarted
   kRefused,       // could not join: see refusal()
   kBroken,        // the publisher posted something impossible
   kLeft,          // left gracefully

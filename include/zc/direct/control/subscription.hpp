@@ -94,8 +94,8 @@ public:
     // what it delivered before reporting it gone. Its last publish happened
     // before the status store we just acquired, so delivered_waiting() sees it.
     if (status == slot_status(epoch_, SlotPhase::kStopped) && same_publisher &&
-        state_ == SubscriberState::kServing && delivered_waiting())
-      return state_;
+        delivered_waiting())
+      return state_ = SubscriberState::kServing; // perhaps admitted and stopped since we last looked
 
     if (h.state.load(std::memory_order_relaxed) != static_cast<std::uint32_t>(BlockState::kReady) ||
         !same_publisher)
@@ -103,6 +103,15 @@ public:
     if (status == slot_status(epoch_, SlotPhase::kOpen))
       return state_; // not admitted yet
     return state_ = SubscriberState::kRevoked;
+  }
+
+  // The publisher's process has ended. If it could not say so in its block, because it
+  // was killed, that is decided here, once nothing waits to be taken any more.
+  template <class Waiting> void publisher_ended(Waiting &&delivered_waiting) {
+    refresh(delivered_waiting);
+    if ((state_ == SubscriberState::kServing || state_ == SubscriberState::kJoining) &&
+        !delivered_waiting())
+      state_ = SubscriberState::kPublisherGone;
   }
 
   void announce_leave() {

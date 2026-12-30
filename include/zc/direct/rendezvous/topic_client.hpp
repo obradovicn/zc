@@ -145,6 +145,11 @@ private:
     wiring.slot    = w.slot;
     wiring.epoch   = w.epoch;
 
+    wiring.context         = this;
+    wiring.publisher_alive = [](const void *self) {
+      return static_cast<const TopicClient *>(self)->publisher_alive();
+    };
+
     slot_ = w.slot;
     sub_.emplace(wiring, o.subscriber);
     return sub_->state() == SubscriberState::kRefused ? Handshake::kBadObjects : Handshake::kOk;

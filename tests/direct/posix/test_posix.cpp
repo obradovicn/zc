@@ -106,7 +106,8 @@ ZT_TEST(posix_a_subscriber_process_reads_in_place_and_cannot_write_anything_shar
       ::_exit(4);
 
     // The kernel's view: the publisher's objects are read-only here, and the
-    // only writable ones are this subscriber's block and its slot's mailbox.
+    // only writable ones are this subscriber's block and its slot's mailbox
+    // (include_v2/, layout version 4, has no mailbox).
     int read_only = 0, writable = 0, foreign_writable = 0;
     if (FILE *maps = std::fopen("/proc/self/maps", "r")) {
       char line[512];
@@ -124,7 +125,8 @@ ZT_TEST(posix_a_subscriber_process_reads_in_place_and_cannot_write_anything_shar
       std::fclose(maps);
     }
 
-    if (read_only != 2 || writable != 2 || foreign_writable != 0)
+    const int own = kLayoutVersion < 4 ? 2 : 1;
+    if (read_only != 2 || writable != own || foreign_writable != 0)
       ::_exit(5);
 
     const int pool  = in_child([&] {

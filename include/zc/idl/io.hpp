@@ -269,7 +269,8 @@ private:
 
   void keep(const std::byte *data) {
     std::memcpy(history_.get() + std::size_t{next_} * kSize, data, kSize);
-    next_ = (next_ + 1) % Channel::kHistory;
+    numbers_[next_] = pub_.last_seq() + 1; // publish() follows at once
+    next_           = (next_ + 1) % Channel::kHistory;
     if (kept_ < Channel::kHistory)
       ++kept_;
   }
@@ -295,7 +296,7 @@ private:
         if (!raw)
           return; // only an overcommitted pool runs dry
         std::memcpy(raw.data(), history_.get() + std::size_t{at} * kSize, kSize);
-        (void)pub_.publish(std::move(raw), kSize, fresh);
+        (void)pub_.publish(std::move(raw), kSize, fresh, numbers_[at]);
       }
     }
   }
@@ -310,6 +311,8 @@ private:
   detail::Buffers                        history_;
   unsigned                               kept_ = 0, next_ = 0;
   std::array<std::uint32_t, Pub::kSlots> given_{}; // per slot: the epoch that got the history
+
+  std::array<std::uint64_t, Channel::kHistory + 1> numbers_{}; // of the samples in the history
 };
 
 // Subscribes to one channel as Setup states: slot, delivery, wakeups, how it takes a sample, and the
@@ -348,7 +351,9 @@ public:
     const View *operator->() const { return H::get(view_); }
     const View &operator*() const { return *H::get(view_); }
 
-    std::uint64_t seq() const { return seq_; }         // per slot, from 1
+    // The writer's number of the sample, the same for every reader; a sample from the
+    // history keeps the number it had.
+    std::uint64_t seq() const { return sample_ ? sample_->seq() : seq_; }
     std::uint64_t skipped() const { return skipped_; } // samples missed before it
 
     void release() {
@@ -374,7 +379,8 @@ public:
     std::optional<typename Sub::Sample> sample_;     // in place
     unsigned                            buffer_ = 0; // a copy: which of the Reader's buffers
     typename H::Type                    view_{};
-    std::uint64_t                       seq_ = 0, skipped_ = 0;
+    std::uint64_t                       seq_     = 0; // of a copy
+    std::uint64_t                       skipped_ = 0;
   };
 
   explicit Reader(const Options &o = Options{})
@@ -438,9 +444,9 @@ public:
         if (!s)
           return Taken{};
         size       = s->size();
-        t.seq_     = s->seq();
         t.skipped_ = s->skipped();
         if constexpr (Setup::kTake == Take::kPartialSnapshot) {
+          t.seq_          = s->seq();
           t.buffer_       = free_copy();
           std::byte *copy = copies_.get() + std::size_t{t.buffer_} * Channel::kBufferSize;
           if (size == kSize)

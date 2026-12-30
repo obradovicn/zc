@@ -9,12 +9,14 @@
 namespace zc::direct {
 
 inline constexpr std::uint32_t kMagic         = 0x5A44'5632; // "ZDV2"
-inline constexpr std::uint32_t kLayoutVersion = 2;
+inline constexpr std::uint32_t kLayoutVersion = 3;
 
-// Queue delivery numbers samples without an extra cache line: the tag of each
+// Each slot counts the samples addressed to it, so that its subscriber can tell what
+// it missed. (What Sample::seq() returns is another number: PublisherBlock::seq.)
+// Queue delivery does it without an extra cache line: the tag of each
 // descriptor says how many samples the subscriber missed right before it
 // (almost always 0). Only a gap this large or larger makes the publisher write
-// the exact sample number into Slot::seq.
+// the exact count into Slot::seq.
 inline constexpr std::uint16_t kLongGap = 0xFFFF;
 
 enum class ObjectKind : std::uint32_t {
@@ -48,7 +50,7 @@ constexpr std::uint32_t status_epoch(std::uint64_t status) {
 }
 
 // Latest delivery hands one descriptor over through a 64-bit mailbox word:
-// (sample number << 16) | descriptor id. 0 means empty; sample numbers start
+// (the slot's count << 16) | descriptor id. 0 means empty; the count starts
 // at 1, so a full mailbox is never 0.
 constexpr std::uint64_t pack_offer(std::uint16_t desc, std::uint64_t seq) {
   return (seq << 16) | desc;

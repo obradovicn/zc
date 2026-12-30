@@ -243,12 +243,14 @@ private:
   }
 
   static void closed(void *context) {
-    auto        *r = static_cast<Registration *>(context);
-    LocalDomain *d = r->domain;
+    auto          *r    = static_cast<Registration *>(context);
+    LocalDomain   *d    = r->domain;
+    const unsigned slot = r->slot;
 
+    // The last use of `r`: fresh_registration() may give it to another subscriber at once.
     r->subscriber_gone.store(true, std::memory_order_release);
-    d->gone_mask_.fetch_or(bit(r->slot), std::memory_order_acq_rel);
-    d->claimed_[r->slot].store(false, std::memory_order_release);
+    d->gone_mask_.fetch_or(bit(slot), std::memory_order_acq_rel);
+    d->claimed_[slot].store(false, std::memory_order_release);
   }
 
   std::string   topic_;
